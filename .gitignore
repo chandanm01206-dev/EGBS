@@ -1,0 +1,14 @@
+# Compiled Java bytecode and build scratch files
+out/
+*.class
+sources.txt
+
+# Runtime SQLite database files
+data/
+*.db
+*.db-wal
+*.db-shm
+
+# OS / editor metadata
+.DS_Store
+Thumbs.db

@@ -1,0 +1,320 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>EBGS — Electricity Bill Generation System</title>
+    <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+    <div class="app-shell">
+        <header class="topbar no-print">
+            <div class="brand">
+                <div class="brand-icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                        <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon>
+                    </svg>
+                </div>
+                <div>
+                    <h1>Electricity Bill Generation System</h1>
+                    <p class="subtitle">EBGS Billing Portal &bull; Java + SQLite</p>
+                </div>
+            </div>
+            <div class="topbar-actions">
+                <div id="db-status-pill" class="status-pill" title="SQLite persistence status">
+                    <span class="dot"></span>
+                    <span id="db-status-text">Checking DB...</span>
+                </div>
+                <button id="btn-tariff-info" type="button" class="btn btn-ghost">Tariff Slabs</button>
+                <button id="btn-seed-demo" type="button" class="btn btn-secondary">Load Sample Data</button>
+                <button id="btn-add-consumer" type="button" class="btn btn-primary">+ Add Consumer</button>
+            </div>
+        </header>
+
+        <main class="main-content">
+            <!-- Summary KPI Cards -->
+            <section class="kpi-grid no-print" aria-label="Billing Overview">
+                <article class="kpi-card">
+                    <span class="kpi-label">Total Consumers</span>
+                    <strong class="kpi-value" id="kpi-total-consumers">0</strong>
+                    <span class="kpi-meta" id="kpi-billed-pending">0 billed &bull; 0 pending</span>
+                </article>
+                <article class="kpi-card">
+                    <span class="kpi-label">Total Units Consumed</span>
+                    <strong class="kpi-value" id="kpi-total-units">0</strong>
+                    <span class="kpi-meta">kWh across billed accounts</span>
+                </article>
+                <article class="kpi-card kpi-warning">
+                    <span class="kpi-label">High Consumption (&gt;300u)</span>
+                    <strong class="kpi-value" id="kpi-high-count">0</strong>
+                    <span class="kpi-meta">Accounts exceeding 300 units</span>
+                </article>
+                <article class="kpi-card kpi-accent">
+                    <span class="kpi-label">Total Billing Amount</span>
+                    <strong class="kpi-value" id="kpi-grand-total">Rs 0.00</strong>
+                    <span class="kpi-meta">Calculated slab + fixed charges</span>
+                </article>
+            </section>
+
+            <!-- Navigation Tabs & Toolbar -->
+            <section class="panel">
+                <div class="panel-header no-print">
+                    <div class="tabs" role="tablist">
+                        <button type="button" class="tab active" data-tab="consumers" role="tab" aria-selected="true">
+                            Consumers &amp; Usage
+                        </button>
+                        <button type="button" class="tab" data-tab="high" role="tab" aria-selected="false">
+                            High Consumption (&gt;300u)
+                            <span class="tab-badge" id="tab-high-badge">0</span>
+                        </button>
+                        <button type="button" class="tab" data-tab="report" role="tab" aria-selected="false">
+                            Summary Report
+                        </button>
+                    </div>
+
+                    <div class="toolbar-actions">
+                        <button id="btn-quick-usage" type="button" class="btn btn-secondary">Enter Usage</button>
+                        <button id="btn-generate-report" type="button" class="btn btn-primary">
+                            Calculate All &amp; Generate Report
+                        </button>
+                    </div>
+                </div>
+
+                <!-- View 1: Consumers & High Consumption Table -->
+                <div id="view-consumers" class="tab-view active">
+                    <div class="filters-bar no-print">
+                        <div class="search-wrap">
+                            <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                <circle cx="11" cy="11" r="8"></circle>
+                                <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+                            </svg>
+                            <input
+                                id="search-input"
+                                type="search"
+                                placeholder="Search by Consumer ID, Name, or Meter No..."
+                                autocomplete="off"
+                            >
+                        </div>
+                        <div class="filter-chips" role="group" aria-label="Filter by consumer type">
+                            <button type="button" class="chip active" data-type="ALL">All Types</button>
+                            <button type="button" class="chip" data-type="DOMESTIC">Domestic</button>
+                            <button type="button" class="chip" data-type="COMMERCIAL">Commercial</button>
+                        </div>
+                    </div>
+
+                    <div class="table-wrap">
+                        <table class="data-table">
+                            <thead>
+                                <tr>
+                                    <th>ID</th>
+                                    <th>Consumer Name</th>
+                                    <th>Meter No</th>
+                                    <th>Type</th>
+                                    <th class="num">Units</th>
+                                    <th class="num">Bill (Rs)</th>
+                                    <th>Status</th>
+                                    <th class="actions-col no-print">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody id="consumers-tbody"></tbody>
+                        </table>
+                    </div>
+
+                    <div id="empty-state" class="empty-state hidden">
+                        <div class="empty-icon">⚡</div>
+                        <h3 id="empty-title">No consumers registered yet</h3>
+                        <p id="empty-subtitle">Add your first electricity consumer or load sample records to explore slab billing and reports.</p>
+                        <div class="empty-actions">
+                            <button id="btn-empty-add" type="button" class="btn btn-primary">+ Add First Consumer</button>
+                            <button id="btn-empty-seed" type="button" class="btn btn-secondary">Load Sample Data</button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- View 2: Summary Billing Report -->
+                <div id="view-report" class="tab-view hidden">
+                    <div class="report-header">
+                        <div>
+                            <h2>Summary Billing Report</h2>
+                            <p class="report-meta" id="report-generated-meta">
+                                Review totals across all registered consumers or recalculate all pending bills.
+                            </p>
+                        </div>
+                        <div class="report-buttons no-print">
+                            <button id="btn-export-csv" type="button" class="btn btn-secondary">Export CSV</button>
+                            <button id="btn-print-report" type="button" class="btn btn-secondary">Print Report</button>
+                            <button id="btn-run-batch" type="button" class="btn btn-primary">Recalculate All Bills</button>
+                        </div>
+                    </div>
+
+                    <div class="table-wrap">
+                        <table class="data-table">
+                            <thead>
+                                <tr>
+                                    <th>ID</th>
+                                    <th>Name</th>
+                                    <th>Meter No</th>
+                                    <th>Type</th>
+                                    <th class="num">Units</th>
+                                    <th class="num">Energy Charge</th>
+                                    <th class="num">Fixed Charge</th>
+                                    <th class="num">Total Bill</th>
+                                </tr>
+                            </thead>
+                            <tbody id="report-tbody"></tbody>
+                        </table>
+                    </div>
+
+                    <div class="report-totals-grid" id="report-totals-grid"></div>
+                </div>
+            </section>
+        </main>
+    </div>
+
+    <!-- Modal: Add / Edit Consumer -->
+    <div id="modal-consumer" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-consumer-title">
+        <div class="modal-card">
+            <div class="modal-header">
+                <h2 id="modal-consumer-title">Add Consumer</h2>
+                <button type="button" class="icon-close" data-close="modal-consumer" aria-label="Close">&times;</button>
+            </div>
+            <form id="form-consumer" class="modal-form">
+                <input type="hidden" id="consumer-mode" value="create">
+                <div class="form-group">
+                    <label for="consumer-id">Consumer ID <span class="hint" id="consumer-id-hint">(leave blank to auto-assign)</span></label>
+                    <input type="number" id="consumer-id" min="1" step="1" placeholder="e.g. 101">
+                </div>
+                <div class="form-group">
+                    <label for="consumer-name">Consumer Name *</label>
+                    <input type="text" id="consumer-name" required maxlength="100" placeholder="e.g. Aarav Sharma">
+                </div>
+                <div class="form-group">
+                    <label for="consumer-meter">Meter Number *</label>
+                    <input type="text" id="consumer-meter" required maxlength="50" placeholder="e.g. MTR-1001">
+                </div>
+                <div class="form-group">
+                    <label for="consumer-type">Consumer Type *</label>
+                    <select id="consumer-type" required>
+                        <option value="DOMESTIC">DOMESTIC (Rs 3 / Rs 5 / Rs 7 per unit + Rs 50 fixed)</option>
+                        <option value="COMMERCIAL">COMMERCIAL (Rs 6 / Rs 8 / Rs 10 per unit + Rs 150 fixed)</option>
+                    </select>
+                </div>
+                <p id="consumer-type-warning" class="inline-note hidden">
+                    Changing consumer type resets any previously calculated bill so it can be recalculated at the new tariff.
+                </p>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-ghost" data-close="modal-consumer">Cancel</button>
+                    <button type="submit" class="btn btn-primary" id="btn-save-consumer">Save Consumer</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Modal: Enter Electricity Usage -->
+    <div id="modal-usage" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-usage-title">
+        <div class="modal-card">
+            <div class="modal-header">
+                <h2 id="modal-usage-title">Enter Electricity Usage</h2>
+                <button type="button" class="icon-close" data-close="modal-usage" aria-label="Close">&times;</button>
+            </div>
+            <form id="form-usage" class="modal-form">
+                <div class="form-group">
+                    <label for="usage-consumer-select">Consumer *</label>
+                    <select id="usage-consumer-select" required></select>
+                </div>
+                <div class="form-group">
+                    <label for="usage-units">Units Consumed (kWh) *</label>
+                    <input type="number" id="usage-units" min="0" step="1" required placeholder="Enter non-negative whole number">
+                    <span class="field-help">Negative units are rejected (InvalidUnitException). Entering usage clears stale bill totals until recalculated.</span>
+                </div>
+                <label class="checkbox-row">
+                    <input type="checkbox" id="usage-auto-calc" checked>
+                    <span>Immediately calculate and show itemized bill</span>
+                </label>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-ghost" data-close="modal-usage">Cancel</button>
+                    <button type="submit" class="btn btn-primary">Save Usage</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Modal: Individual Bill Invoice -->
+    <div id="modal-bill" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-bill-title">
+        <div class="modal-card modal-wide invoice-card">
+            <div class="modal-header no-print">
+                <h2 id="modal-bill-title">Electricity Bill Invoice</h2>
+                <button type="button" class="icon-close" data-close="modal-bill" aria-label="Close">&times;</button>
+            </div>
+            <div id="bill-invoice-body" class="invoice-body"></div>
+            <div class="modal-footer no-print">
+                <button type="button" class="btn btn-ghost" data-close="modal-bill">Close</button>
+                <button type="button" class="btn btn-primary" id="btn-print-invoice">Print Bill</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal: Delete Confirmation -->
+    <div id="modal-delete" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-delete-title">
+        <div class="modal-card modal-narrow">
+            <div class="modal-header">
+                <h2 id="modal-delete-title">Delete Consumer</h2>
+                <button type="button" class="icon-close" data-close="modal-delete" aria-label="Close">&times;</button>
+            </div>
+            <div class="modal-form">
+                <p id="delete-confirm-text">Are you sure you want to delete this consumer and their bill record?</p>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-ghost" data-close="modal-delete">Cancel</button>
+                    <button type="button" class="btn btn-danger" id="btn-confirm-delete">Delete</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal: Tariff Slabs Reference -->
+    <div id="modal-tariff" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-tariff-title">
+        <div class="modal-card modal-wide">
+            <div class="modal-header">
+                <h2 id="modal-tariff-title">Electricity Tariff Structure</h2>
+                <button type="button" class="icon-close" data-close="modal-tariff" aria-label="Close">&times;</button>
+            </div>
+            <div class="modal-form">
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th>Consumer Type</th>
+                            <th>0 - 100 Units</th>
+                            <th>101 - 300 Units</th>
+                            <th>Above 300 Units</th>
+                            <th>Fixed Charge</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td><span class="badge badge-domestic">DOMESTIC</span></td>
+                            <td class="num">Rs 3.00 / unit</td>
+                            <td class="num">Rs 5.00 / unit</td>
+                            <td class="num">Rs 7.00 / unit</td>
+                            <td class="num">Rs 50.00</td>
+                        </tr>
+                        <tr>
+                            <td><span class="badge badge-commercial">COMMERCIAL</span></td>
+                            <td class="num">Rs 6.00 / unit</td>
+                            <td class="num">Rs 8.00 / unit</td>
+                            <td class="num">Rs 10.00 / unit</td>
+                            <td class="num">Rs 150.00</td>
+                        </tr>
+                    </tbody>
+                </table>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-primary" data-close="modal-tariff">Got it</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div id="toast-container" class="toast-container no-print" aria-live="polite"></div>
+
+    <script src="/app.js"></script>
+</body>
+</html>
