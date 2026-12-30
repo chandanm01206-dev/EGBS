@@ -1,0 +1,11 @@
+services:
+  - type: web
+    name: ebgs-billing-portal
+    runtime: docker
+    plan: free
+    healthCheckPath: /api/health
+    envVars:
+      - key: EBGS_HOST
+        value: 0.0.0.0
+      - key: EBGS_DB_PATH
+        value: /app/data/ebgs.db

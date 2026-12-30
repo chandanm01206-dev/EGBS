@@ -9,6 +9,9 @@ data/
 *.db-wal
 *.db-shm
 
+# Local report screenshots
+screenshots/
+
 # OS / editor metadata
 .DS_Store
 Thumbs.db

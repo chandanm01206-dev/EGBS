@@ -1,0 +1,14 @@
+.git/
+.gitignore
+out/
+data/
+screenshots/
+*.class
+*.db
+*.db-wal
+*.db-shm
+sources.txt
+*.bat
+README.md
+render.yaml
+railway.toml

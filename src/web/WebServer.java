@@ -29,31 +29,40 @@ import service.BillManager;
  * Uses JDK's built-in HttpServer and shares the SQLite-backed BillManager.
  */
 public class WebServer {
+    public static final String DEFAULT_HOST = "127.0.0.1";
     public static final int DEFAULT_PORT = 8080;
 
     private final BillManager billManager;
     private final Path webRoot;
     private final HttpServer server;
+    private final String host;
     private final int port;
 
     public WebServer(int port, BillManager billManager) throws IOException {
+        this(resolveHost(null), port, billManager);
+    }
+
+    public WebServer(String host, int port, BillManager billManager) throws IOException {
+        this.host = host;
         this.port = port;
         this.billManager = billManager;
         this.webRoot = resolveWebRoot();
-        this.server = HttpServer.create(new InetSocketAddress("127.0.0.1", port), 0);
+        this.server = HttpServer.create(new InetSocketAddress(host, port), 0);
         this.server.setExecutor(Executors.newFixedThreadPool(8));
         registerRoutes();
     }
 
     public static void main(String[] args) {
+        String host = resolveHost(args);
         int port = resolvePort(args);
         BillManager manager = new BillManager();
         try {
-            WebServer webServer = new WebServer(port, manager);
+            WebServer webServer = new WebServer(host, port, manager);
             webServer.start();
             System.out.println("===================================================");
             System.out.println("   ELECTRICITY BILL GENERATION SYSTEM (EBGS) WEB");
             System.out.println("===================================================");
+            System.out.println("Bind Addr  : " + host + ":" + port);
             System.out.println("Web UI URL : http://localhost:" + port);
             System.out.println("SQLite DB  : " + manager.getDatabaseManager().getDbPath());
             System.out.println("Web Root   : " + webServer.webRoot.toAbsolutePath());
@@ -64,9 +73,35 @@ public class WebServer {
                 webServer.stop(0);
             }));
         } catch (IOException e) {
-            System.err.println("Failed to start EBGS Web Server on port " + port + ": " + e.getMessage());
+            System.err.println("Failed to start EBGS Web Server on " + host + ":" + port + ": " + e.getMessage());
             System.exit(1);
         }
+    }
+
+    public static String resolveHost(String[] args) {
+        if (args != null) {
+            for (String arg : args) {
+                if (arg.startsWith("--host=")) {
+                    String val = arg.substring("--host=".length()).trim();
+                    if (!val.isEmpty()) {
+                        return val;
+                    }
+                }
+            }
+        }
+        String prop = System.getProperty("ebgs.host");
+        if (prop != null && !prop.trim().isEmpty()) {
+            return prop.trim();
+        }
+        String env = System.getenv("EBGS_HOST");
+        if (env != null && !env.trim().isEmpty()) {
+            return env.trim();
+        }
+        String paasPort = System.getenv("PORT");
+        if ((paasPort != null && !paasPort.trim().isEmpty()) || Files.exists(Paths.get("/.dockerenv"))) {
+            return "0.0.0.0";
+        }
+        return DEFAULT_HOST;
     }
 
     public static int resolvePort(String[] args) {
@@ -81,9 +116,13 @@ public class WebServer {
         if (prop != null && !prop.trim().isEmpty()) {
             return parsePort(prop.trim());
         }
-        String env = System.getenv("EBGS_PORT");
-        if (env != null && !env.trim().isEmpty()) {
-            return parsePort(env.trim());
+        String ebgsPort = System.getenv("EBGS_PORT");
+        if (ebgsPort != null && !ebgsPort.trim().isEmpty()) {
+            return parsePort(ebgsPort.trim());
+        }
+        String paasPort = System.getenv("PORT");
+        if (paasPort != null && !paasPort.trim().isEmpty()) {
+            return parsePort(paasPort.trim());
         }
         return DEFAULT_PORT;
     }
@@ -124,6 +163,10 @@ public class WebServer {
         return port;
     }
 
+    public String getHost() {
+        return host;
+    }
+
     private void registerRoutes() {
         server.createContext("/api", this::handleApi);
         server.createContext("/", this::handleStatic);
@@ -145,11 +188,13 @@ public class WebServer {
             if ("/api/health".equals(path) && "GET".equals(method)) {
                 boolean dbHealthy = billManager.getDatabaseManager().isHealthy();
                 int count = billManager.getAllBills().size();
-                String json = "{\"status\":\"ok\",\"database\":\"sqlite\",\"dbHealthy\":"
+                String statusText = dbHealthy ? "ok" : "error";
+                String json = "{\"status\":" + JsonUtil.quote(statusText)
+                    + ",\"database\":\"sqlite\",\"dbHealthy\":"
                     + dbHealthy + ",\"dbPath\":"
                     + JsonUtil.quote(billManager.getDatabaseManager().getDbPath())
                     + ",\"consumerCount\":" + count + "}";
-                sendJson(exchange, 200, json);
+                sendJson(exchange, dbHealthy ? 200 : 503, json);
                 return;
             }
 

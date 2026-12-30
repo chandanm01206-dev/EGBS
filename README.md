@@ -14,7 +14,7 @@ A Java 17 Electricity Bill Generation System featuring both an interactive conso
 
 ## Quick Start (Windows)
 
-### Run the Website
+### Run the Website Locally
 
 ```powershell
 cd "c:\projects\EGBS - Copy"
@@ -36,9 +36,44 @@ cd "c:\projects\EGBS - Copy"
 .\build.bat
 ```
 
+## 24/7 Cloud Hosting (Docker / Render / Railway / Fly.io)
+
+This repository includes a multi-stage `Dockerfile`, `render.yaml`, and `railway.toml`. `WebServer` automatically reads the cloud provider's `PORT` environment variable and binds to `0.0.0.0` when running in a container or PaaS environment.
+
+> **SQLite Persistence Note:** Container filesystems reset on redeploy unless you attach a persistent volume mounted at `/app/data` (with `EBGS_DB_PATH=/app/data/ebgs.db`).
+
+### Option 1: Deploy on Render (via `render.yaml`)
+
+1. Push this repository to GitHub.
+2. Open [Render Dashboard](https://dashboard.render.com/) -> **New +** -> **Blueprint** (or **Web Service** -> **Docker**).
+3. Select your `EGBS` GitHub repository (`render.yaml` configures Docker runtime and `/api/health` automatically).
+4. Optional for persistent SQLite data across redeploys: on a paid Render plan, attach a **Disk** mounted at `/app/data`.
+
+### Option 2: Deploy on Railway (via `railway.toml`)
+
+1. Open [Railway](https://railway.app/) -> **New Project** -> **Deploy from GitHub repo** -> select `EGBS`.
+2. Railway automatically builds using `Dockerfile` and checks `/api/health`.
+3. Add a **Volume** mounted at `/app/data` to preserve `ebgs.db` across deployments.
+
+### Option 3: Deploy on Fly.io
+
+```bash
+fly launch
+fly volumes create ebgs_data --size 1
+# Mount ebgs_data at /app/data in fly.toml, then:
+fly deploy
+```
+
+### Run Locally with Docker
+
+```bash
+docker build -t ebgs-web .
+docker run -d --name ebgs-web -p 8080:8080 -v ebgs_data:/app/data ebgs-web
+```
+
 ## REST API Endpoints
 
-- `GET /api/health` — Server and SQLite database status
+- `GET /api/health` — Server and SQLite database status (`200` healthy / `503` unhealthy)
 - `GET /api/consumers` — List/filter consumers (`q`, `type`, `highConsumption`)
 - `POST /api/consumers` — Create a consumer
 - `GET /api/consumers/{id}` — Fetch consumer bill & slab breakdown
